@@ -1,103 +1,110 @@
-import { DropdownOption, Property } from '@activepieces/pieces-framework';
-import { makeRequest } from './client';
-import { HttpMethod } from '@activepieces/pieces-common';
+import { Property } from '@activepieces/pieces-framework';
+import { makeClient } from './client';
 import { pdfmonkeyAuth } from './auth';
 
-export const templateIdDropdown = Property.Dropdown({
-	displayName: 'Template ID',
-	auth: pdfmonkeyAuth,
-	required: true,
-	refreshers: [],
-	options: async ({ auth }) => {
-		if (!auth) {
-			return {
-				disabled: true,
-				options: [],
-				placeholder: 'Please connect your account first.',
-			};
-		}
+interface DropdownParams {
+  description?: string;
+  displayName: string;
+  required: boolean;
+}
 
-		try {
-			let page = 1;
-			let hasMore = true;
-
-			const options: DropdownOption<string>[] = [];
-
-			do {
-				const response = await makeRequest<{
-					document_template_cards: Array<{ id: string; identifier: string }>;
-					meta: { total_pages: number; current_page: number };
-				}>(auth, HttpMethod.GET, '/document_template_cards',{ page: page.toString() });
-
-				const items = response.document_template_cards ?? [];
-
-				for (const template of items) {
-					options.push({ label: template.identifier, value: template.id });
-				}
-
-				page++;
-				hasMore = response.meta.current_page < response.meta.total_pages;
-			} while (hasMore);
-
-			return {
-				disabled: false,
-				options,
-			};
-		} catch (error) {
-			return {
-				disabled: true,
-				options: [],
-				placeholder: 'Error loading document templates.',
-			};
-		}
-	},
+const failure = (placeholder: string) => ({
+  disabled: true,
+  options: [],
+  placeholder,
 });
 
-export const documentIdDropdown = Property.Dropdown({
-	displayName: 'Document ID',
-	required: true,
-	refreshers: [],
-	auth: pdfmonkeyAuth,
-	options: async ({ auth }) => {
-		if (!auth) {
-			return {
-				disabled: true,
-				options: [],
-				placeholder: 'Please connect your account first.',
-			};
-		}
+async function fetchTemplateOptions(secretText: string, workspaceId: string) {
+  const client = makeClient(secretText);
+  const templates = await client.getTemplateCards(workspaceId);
+  return templates.map(({ identifier, id }) => ({
+    label: identifier,
+    value: id,
+  }));
+}
 
-		try {
-			let page = 1;
-			let hasMore = true;
+export const workspaceIdDropdown = (params: DropdownParams) =>
+  Property.Dropdown({
+    auth: pdfmonkeyAuth,
+    displayName: params.displayName,
+    description: params.description,
+    required: params.required,
+    refreshers: [],
+    options: async ({ auth }) => {
+      if (!auth) {
+        return failure('Please connect your account first.');
+      }
 
-			const options: DropdownOption<string>[] = [];
+      try {
+        const client = makeClient(auth.secret_text);
+        const workspaces = await client.getWorkspaceCards();
+        return {
+          disabled: false,
+          options: workspaces.map(({ identifier, id }) => ({
+            label: identifier,
+            value: id,
+          })),
+        };
+      } catch {
+        return failure('Error loading workspaces.');
+      }
+    },
+  });
 
-			do {
-				const response = await makeRequest<{
-					document_cards: Array<{ id: string; filename: string }>;
-					meta: { total_pages: number; current_page: number };
-				}>(auth, HttpMethod.GET, '/document_cards', { page: page.toString() });
+export const templateIdDropdown = (params: DropdownParams) =>
+  Property.Dropdown({
+    auth: pdfmonkeyAuth,
+    displayName: params.displayName,
+    description: params.description,
+    required: params.required,
+    refreshers: ['workspaceId'],
+    options: async ({ auth, workspaceId }) => {
+      if (!auth) {
+        return failure('Please connect your account first.');
+      }
+      if (!workspaceId) {
+        return failure('Please select a workspace first.');
+      }
 
-				const items = response.document_cards ?? [];
+      try {
+        return {
+          disabled: false,
+          options: await fetchTemplateOptions(
+            auth.secret_text,
+            workspaceId as string,
+          ),
+        };
+      } catch {
+        return failure('Error loading document templates.');
+      }
+    },
+  });
 
-				for (const doc of items) {
-					options.push({ label: doc.filename, value: doc.id });
-				}
-				page++;
-				hasMore = response.meta.current_page < response.meta.total_pages;
-			} while (hasMore);
+export const templateIdsDropdown = (params: DropdownParams) =>
+  Property.MultiSelectDropdown({
+    auth: pdfmonkeyAuth,
+    displayName: params.displayName,
+    description: params.description,
+    required: params.required,
+    refreshers: ['workspaceId'],
+    options: async ({ auth, workspaceId }) => {
+      if (!auth) {
+        return failure('Please connect your account first.');
+      }
+      if (!workspaceId) {
+        return failure('Please select a workspace first.');
+      }
 
-			return {
-				disabled: false,
-				options,
-			};
-		} catch (error) {
-			return {
-				disabled: true,
-				options: [],
-				placeholder: 'Error loading documents.',
-			};
-		}
-	},
-});
+      try {
+        return {
+          disabled: false,
+          options: await fetchTemplateOptions(
+            auth.secret_text,
+            workspaceId as string,
+          ),
+        };
+      } catch {
+        return failure('Error loading document templates.');
+      }
+    },
+  });

@@ -1,26 +1,21 @@
 import { PieceAuth } from '@activepieces/pieces-framework';
-import { makeRequest } from './client';
-import { HttpMethod } from '@activepieces/pieces-common';
-import { AppConnectionType } from '@activepieces/pieces-framework';
+import { makeClient } from './client';
 
 export const pdfmonkeyAuth = PieceAuth.SecretText({
-	displayName: 'API Key',
-	description: `You can obtain your API key by navigating to [Account Settings](https://dashboard.pdfmonkey.io/account).`,
-	required: true,
-	validate: async ({ auth }) => {
-		try {
-			await makeRequest({
-				type: AppConnectionType.SECRET_TEXT,
-				secret_text: auth,
-			}, HttpMethod.GET, '/documents', {});
-			return {
-				valid: true,
-			};
-		} catch {
-			return {
-				valid: false,
-				error: 'Invalid API Key.',
-			};
-		}
-	},
+  displayName: 'API Key',
+  description: 'You can obtain your API key from your PDFMonkey [Account page](https://dashboard.pdfmonkey.io/account).',
+  required: true,
+  validate: async ({ auth }: { auth: string }) => {
+    try {
+			const client = makeClient(auth);
+      const user = await client.getCurrentUser();
+      const label = user.desired_name
+        ? `${user.desired_name} (${user.email})`
+        : user.email;
+
+      return { valid: true, label };
+    } catch {
+      return { valid: false, error: 'Invalid API Key.' };
+    }
+  },
 });
